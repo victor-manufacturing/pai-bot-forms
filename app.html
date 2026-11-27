@@ -184,6 +184,13 @@
       <div id="docs-err" class="err"></div>
     </div>
 
+    <div class="section" id="kpi-sec" style="display:none">
+      <label class="label" for="jobcode">TDTS KPI code</label>
+      <input id="jobcode" type="text" maxlength="20" autocomplete="off" autocapitalize="characters" placeholder="e.g. BE-14">
+      <div id="jobcode-note" class="note"></div>
+      <div id="jobcode-err" class="err"></div>
+    </div>
+
     <div class="section" id="note-sec" style="display:none">
       <label class="label" for="note">Add a note</label>
       <textarea id="note" maxlength="500" placeholder="Saved to the task history, e.g. Called, they will reply Monday"></textarea>
@@ -475,6 +482,8 @@
       document.title = "Edit #" + T.id;
       $("status-sec").style.display = "block";
       $("note-sec").style.display = "block";
+      $("kpi-sec").style.display = "block";
+      $("jobcode").value = T.jobcode || "";
       $("wait-row").style.display = "none";
       $("title").value = T.title; $("customer").value = T.customer; $("person").value = T.person;
       $("due").value = T.due; $("wait_on").value = T.wait_on;
@@ -504,7 +513,7 @@
         b.onclick = function () {
           if (item[0] === "__own") { $("kind-own").style.display = "block"; $("kind-own").focus(); }
           else { $("kind-own").style.display = "none"; $("kind-own").value = ""; kind = item[0]; }
-          renderTypes(); clearErr("kind");
+          renderTypes(); clearErr("kind"); kpiHint();
         };
         box.appendChild(b);
       });
@@ -571,7 +580,18 @@
     $("kind-own").addEventListener("input", function () { clearErr("kind"); });
     $("due").addEventListener("change", updateDue);
     $("note").addEventListener("input", function () { clearErr("note"); });
+    function kpiHint() {
+      if (!EDIT) return;
+      var k = $("kind-own").style.display !== "none" ? $("kind-own").value.trim().toLowerCase() : kind;
+      var def = (CTX.kpi || {})[k];
+      $("jobcode").placeholder = def ? "Empty = " + def + " (type " + k + ")" : "e.g. BE-14";
+      $("jobcode-note").textContent = "Only for this task. Leave empty to use the type's code" + (def ? " (" + def + ")" : "") +
+        ". Sent with /tdts done; TDTS checks it.";
+    }
+    $("kind-own").addEventListener("input", kpiHint);
+    $("jobcode").addEventListener("input", function () { clearErr("jobcode"); });
     renderTypes();
+    kpiHint();
     suggest("customer", "customer-chips", arr(CTX.customers));
     suggest("person", "person-chips", people, updateWait);
     suggest("wait_on", "wait_on-chips", people, updateWait);
@@ -580,7 +600,7 @@
 
     return function collect() {
       var c = Checker();
-      ["title", "kind", "customer", "person", "due", "docs", "wait_on", "note"].forEach(clearErr);
+      ["title", "kind", "customer", "person", "due", "docs", "wait_on", "note", "jobcode"].forEach(clearErr);
       var title = clean($("title").value);
       if (!extractDocs(title).title) c.fail("title", "Task name is required.");
       else if (title.length > 200) c.fail("title", "Up to 200 characters.");
@@ -614,10 +634,13 @@
         if (waitOn && !WORD_RE.test(waitOn)) c.fail("wait_on", "One word, no spaces, up to 30 characters (e.g. jane).");
         else if (!waitOn && !person && !T.wait_on) c.fail("wait_on", "Who are you waiting on?");
       }
+      var jobcode = $("jobcode").value.trim().toUpperCase().replace(/\s+/g, "");
+      if (EDIT && jobcode && !/^[A-Z0-9][A-Z0-9-]{1,19}$/.test(jobcode)) c.fail("jobcode", "Letters, digits and - only, e.g. BE-14.");
       var note = clean($("note").value);
       if (note.length > 500) c.fail("note", "Up to 500 characters.");
       if (!c.done()) return null;
-      var now = { title: title, kind: k, customer: customer, person: person, due: due, priority: priority, status: status };
+      var now = { title: title, kind: k, customer: customer, person: person, due: due, priority: priority, status: status,
+                  jobcode: jobcode };
       if (status === "waiting" && waitOn !== T.wait_on) now.wait_on = waitOn;
       var changes = {}, base = {};
       Object.keys(now).forEach(function (key) {
