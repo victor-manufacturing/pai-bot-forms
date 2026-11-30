@@ -191,6 +191,13 @@
       <div id="jobcode-err" class="err"></div>
     </div>
 
+    <div class="section" id="stage-sec" style="display:none">
+      <label class="label" for="stage">Sales stage</label>
+      <select id="stage"><option value="">None (Preparing / Sent)</option></select>
+      <div class="note">Where this quotation case stands. Sent to TDTS's Quote Tracker with 📤.</div>
+      <div id="stage-err" class="err"></div>
+    </div>
+
     <div class="section" id="note-sec" style="display:none">
       <label class="label" for="note">Add a note</label>
       <textarea id="note" maxlength="500" placeholder="Saved to the task history, e.g. Called, they will reply Monday"></textarea>
@@ -484,6 +491,10 @@
       $("note-sec").style.display = "block";
       $("kpi-sec").style.display = "block";
       $("jobcode").value = T.jobcode || "";
+      arr(CTX.stages).forEach(function (st) {
+        var o = document.createElement("option"); o.value = st[0]; o.textContent = st[1]; $("stage").appendChild(o);
+      });
+      $("stage").value = T.stage || "";
       $("wait-row").style.display = "none";
       $("title").value = T.title; $("customer").value = T.customer; $("person").value = T.person;
       $("due").value = T.due; $("wait_on").value = T.wait_on;
@@ -583,6 +594,7 @@
     function kpiHint() {
       if (!EDIT) return;
       var k = $("kind-own").style.display !== "none" ? $("kind-own").value.trim().toLowerCase() : kind;
+      $("stage-sec").style.display = (k === "quote" || T.stage) && arr(CTX.stages).length ? "block" : "none";
       var def = (CTX.kpi || {})[k];
       $("jobcode").placeholder = def ? "Empty = " + def + " (type " + k + ")" : "e.g. BE-14";
       $("jobcode-note").textContent = "Only for this task. Leave empty to use the type's code" + (def ? " (" + def + ")" : "") +
@@ -600,7 +612,7 @@
 
     return function collect() {
       var c = Checker();
-      ["title", "kind", "customer", "person", "due", "docs", "wait_on", "note", "jobcode"].forEach(clearErr);
+      ["title", "kind", "customer", "person", "due", "docs", "wait_on", "note", "jobcode", "stage"].forEach(clearErr);
       var title = clean($("title").value);
       if (!extractDocs(title).title) c.fail("title", "Task name is required.");
       else if (title.length > 200) c.fail("title", "Up to 200 characters.");
@@ -641,6 +653,7 @@
       if (!c.done()) return null;
       var now = { title: title, kind: k, customer: customer, person: person, due: due, priority: priority, status: status,
                   jobcode: jobcode };
+      if (arr(CTX.stages).length) now.stage = $("stage").value;  // only bots that know stages get one
       if (status === "waiting" && waitOn !== T.wait_on) now.wait_on = waitOn;
       var changes = {}, base = {};
       Object.keys(now).forEach(function (key) {
