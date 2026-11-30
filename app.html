@@ -62,6 +62,11 @@
   .seg.two { grid-template-columns: repeat(2, 1fr); }
   .seg.three { grid-template-columns: repeat(3, 1fr); }
   .seg .chip { border-radius: 10px; padding: 8px 2px; font-size: 13px; white-space: nowrap; }
+  .bigpick { display: block; width: 100%; text-align: left; font: inherit; color: var(--text); background: var(--section);
+             border: 1px solid var(--sep); border-radius: 14px; padding: 18px 16px; margin-bottom: 12px; cursor: pointer; }
+  .bigpick b { display: block; font-size: 20px; margin-bottom: 4px; }
+  .bigpick small { color: var(--hint); font-size: 14px; }
+  #v-task.picking .section, #v-task.picking #fallback-hint { display: none; }
   .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
   .row select { flex: 0 0 38%; }
   .row input { flex: 1; min-width: 0; }
@@ -99,6 +104,21 @@
   <!-- ===== New task / Edit task ===== -->
   <div id="v-task" class="view">
     <h1 id="task-h">New task</h1>
+
+    <div id="side-pick" style="display:none">
+      <button type="button" class="bigpick" data-pick="technical"><b>🔧 Technical task</b>
+        <small>Onsite, calibration, INV/DO, supplier, testing… Goes to TDTS's Technical Schedule (KPI).</small></button>
+      <button type="button" class="bigpick" data-pick="sales"><b>💼 Sales task</b>
+        <small>Quotations, sales visits, payments, customer follow-ups. Goes to TDTS's Sales Schedule.</small></button>
+    </div>
+
+    <div class="section" id="side-sec">
+      <span class="label">Technical or Sales</span>
+      <div class="seg two" id="side">
+        <button type="button" class="chip" data-side="technical">🔧 Technical</button>
+        <button type="button" class="chip" data-side="sales">💼 Sales</button>
+      </div>
+    </div>
 
     <div class="section">
       <label class="label" for="title">Task name <span class="req">*</span></label>
@@ -365,6 +385,7 @@
   }
   var CTX = readContext() || {};
   var MODE = ["new", "edit", "contact", "days", "settings"].indexOf(CTX.m) >= 0 ? CTX.m : "new";
+  var picking = false, showSave = function () {};  // 📝 New task first asks Technical or Sales; Save waits for that
   if (!CTX.v || (MODE === "edit" && !CTX.t)) {
     MODE = "new";
     $("banner").style.display = "block";
@@ -480,20 +501,22 @@
     if (EDIT && types.indexOf(T.kind) < 0) types.unshift(T.kind);
     var people = arr(CTX.people).filter(function (n) { return !isMe(n); });
     var kind = EDIT ? T.kind : "";  // "" = let the bot guess from the name
+    var SALES = arr(CTX.sales_types).length ? arr(CTX.sales_types) : ["quote", "sales", "payment"];
+    var side = EDIT ? (T.side || (SALES.indexOf(T.kind) >= 0 ? "sales" : "technical")) : "";
+    function typeSide(k) { return SALES.indexOf(k) >= 0 ? "sales" : "technical"; }
     var priority = EDIT ? T.priority : "normal";
     var status = EDIT ? T.status : "new";
     var removed = {};
 
+    arr(CTX.stages).forEach(function (st) {
+      var o = document.createElement("option"); o.value = st[0]; o.textContent = st[1]; $("stage").appendChild(o);
+    });
     if (EDIT) {
       $("task-h").textContent = "Edit #" + T.id;
       document.title = "Edit #" + T.id;
       $("status-sec").style.display = "block";
       $("note-sec").style.display = "block";
-      $("kpi-sec").style.display = "block";
       $("jobcode").value = T.jobcode || "";
-      arr(CTX.stages).forEach(function (st) {
-        var o = document.createElement("option"); o.value = st[0]; o.textContent = st[1]; $("stage").appendChild(o);
-      });
       $("stage").value = T.stage || "";
       $("wait-row").style.display = "none";
       $("title").value = T.title; $("customer").value = T.customer; $("person").value = T.person;
@@ -515,7 +538,9 @@
 
     function renderTypes() {
       var box = $("types"); box.innerHTML = "";
-      var list = (EDIT ? [] : [["", "Auto"]]).concat(types.slice(0, 21).map(function (t) { return [t, t]; })).concat([["__own", "+ Own"]]);
+      var mine = types.filter(function (t) { return !side || typeSide(t) === side || t === kind; });  // this side's types
+      if (side === "sales") SALES.forEach(function (t) { if (mine.indexOf(t) < 0) mine.push(t); });
+      var list = (EDIT ? [] : [["", "Auto"]]).concat(mine.slice(0, 21).map(function (t) { return [t, t]; })).concat([["__own", "+ Own"]]);
       var ownOpen = $("kind-own").style.display !== "none";
       list.forEach(function (item) {
         var b = document.createElement("button");
@@ -524,7 +549,7 @@
         b.onclick = function () {
           if (item[0] === "__own") { $("kind-own").style.display = "block"; $("kind-own").focus(); }
           else { $("kind-own").style.display = "none"; $("kind-own").value = ""; kind = item[0]; }
-          renderTypes(); clearErr("kind"); kpiHint();
+          renderTypes(); clearErr("kind"); sideFields();
         };
         box.appendChild(b);
       });
@@ -591,19 +616,38 @@
     $("kind-own").addEventListener("input", function () { clearErr("kind"); });
     $("due").addEventListener("change", updateDue);
     $("note").addEventListener("input", function () { clearErr("note"); });
+    function sideFields() {
+      var k = $("kind-own").style.display !== "none" ? $("kind-own").value.trim().toLowerCase() : kind;
+      $("stage-sec").style.display = arr(CTX.stages).length && side === "sales" && (k === "quote" || (EDIT && T.stage)) ? "block" : "none";
+      kpiHint();
+    }
+    function chooseSide(v) {
+      side = v;
+      pickSegment("side", "data-side", v);
+      if (kind && typeSide(kind) !== v && !EDIT) kind = "";  // a type from the other side: back to Auto
+      if (!EDIT) $("task-h").textContent = v === "sales" ? "New 💼 Sales task" : "New 🔧 Technical task";
+      renderTypes(); sideFields();
+    }
     function kpiHint() {
       if (!EDIT) return;
       var k = $("kind-own").style.display !== "none" ? $("kind-own").value.trim().toLowerCase() : kind;
-      $("stage-sec").style.display = (k === "quote" || T.stage) && arr(CTX.stages).length ? "block" : "none";
+      $("kpi-sec").style.display = side === "technical" ? "block" : "none";  // Sales work has no KPI code in TDTS
       var def = (CTX.kpi || {})[k];
       $("jobcode").placeholder = def ? "Empty = " + def + " (type " + k + ")" : "e.g. BE-14";
       $("jobcode-note").textContent = "Only for this task. Leave empty to use the type's code" + (def ? " (" + def + ")" : "") +
         ". Sent with /tdts done; TDTS checks it.";
     }
-    $("kind-own").addEventListener("input", kpiHint);
+    $("kind-own").addEventListener("input", sideFields);
+    segment("side", "data-side", chooseSide);
+    all("[data-pick]").forEach(function (b) {
+      b.onclick = function () {
+        $("v-task").classList.remove("picking"); $("side-pick").style.display = "none";
+        chooseSide(b.getAttribute("data-pick")); showSave(true); $("title").focus();
+      };
+    });
     $("jobcode").addEventListener("input", function () { clearErr("jobcode"); });
-    renderTypes();
-    kpiHint();
+    if (EDIT) chooseSide(side);
+    else { $("v-task").classList.add("picking"); $("side-pick").style.display = "block"; picking = true; }
     suggest("customer", "customer-chips", arr(CTX.customers));
     suggest("person", "person-chips", people, updateWait);
     suggest("wait_on", "wait_on-chips", people, updateWait);
@@ -638,8 +682,10 @@
 
       if (!EDIT) {
         if (!c.done()) return null;
-        return { v: 1, m: "new", title: title, kind: k, customer: customer, person: person, due: due,
-                 priority: priority, docs: docs, wait: !!(person && $("wait").checked) };
+        var out = { v: 1, m: "new", title: title, kind: k, customer: customer, person: person, due: due,
+                    priority: priority, docs: docs, wait: !!(person && $("wait").checked), side: side };
+        if (side === "sales" && $("stage-sec").style.display !== "none" && $("stage").value) out.stage = $("stage").value;
+        return out;
       }
       var waitOn = $("wait_on").value.trim().replace(/^@/, "");
       if (status === "waiting") {
@@ -654,6 +700,7 @@
       var now = { title: title, kind: k, customer: customer, person: person, due: due, priority: priority, status: status,
                   jobcode: jobcode };
       if (arr(CTX.stages).length) now.stage = $("stage").value;  // only bots that know stages get one
+      if (CTX.sales_types) now.side = side;
       if (status === "waiting" && waitOn !== T.wait_on) now.wait_on = waitOn;
       var changes = {}, base = {};
       Object.keys(now).forEach(function (key) {
@@ -994,6 +1041,11 @@
     }
     if (inTelegram && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("error");
   }
+  showSave = function (on) {  // hidden while 📝 New task asks Technical or Sales
+    picking = !on;
+    if (inTelegram) { if (on) tg.MainButton.show(); else tg.MainButton.hide(); }
+    else $("fallback").style.display = on ? "block" : "none";
+  };
   $("fallback").textContent = saveLabel;
   if (inTelegram) {
     document.documentElement.classList.add("tg");
@@ -1005,6 +1057,7 @@
     $("fallback").style.display = "block";
     $("fallback").onclick = save;
   }
+  if (picking) showSave(false);
 })();
 </script>
 </body>
