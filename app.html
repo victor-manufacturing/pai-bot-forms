@@ -211,10 +211,25 @@
       <div id="jobcode-err" class="err"></div>
     </div>
 
+    <div class="section" id="waits-sec" style="display:none">
+      <span class="label">Waiting for</span>
+      <div id="waits" class="chips"></div>
+      <input id="waitnote" type="text" maxlength="120" autocomplete="off" placeholder="Note, e.g. load cell, 50% deposit" style="margin-top:8px">
+      <div id="waits-note" class="note">Tick all that apply. Separate from the status; TDTS shows it beside the status.</div>
+      <div id="waiting-err" class="err"></div>
+    </div>
+
+    <div class="section" id="assign-sec" style="display:none">
+      <span class="label">Assigned to</span>
+      <div id="assign" class="chips"></div>
+      <div id="assign-note" class="note">Only when you give it to someone. The first one you tick leads.</div>
+      <div id="assignee-err" class="err"></div>
+    </div>
+
     <div class="section" id="stage-sec" style="display:none">
       <label class="label" for="stage">Sales stage</label>
-      <select id="stage"><option value="">None (Preparing / Sent)</option></select>
-      <div class="note">Where this quotation case stands. Sent to TDTS's Quote Tracker with 📤.</div>
+      <select id="stage"><option value="">None (Quote requested / sent)</option></select>
+      <div class="note">The step this quotation case has reached. Sent to TDTS's Quote Tracker with /tdts.</div>
       <div id="stage-err" class="err"></div>
     </div>
 
@@ -616,6 +631,28 @@
     $("kind-own").addEventListener("input", function () { clearErr("kind"); });
     $("due").addEventListener("change", updateDue);
     $("note").addEventListener("input", function () { clearErr("note"); });
+    var WAITS = arr(CTX.waits), STAFF = arr(CTX.staff);
+    var waiting = EDIT ? String(T.waiting || "").split(",").filter(Boolean) : [];
+    var assignee = EDIT ? String(T.assignee || "").split(",").filter(Boolean) : [];
+    if (EDIT) $("waitnote").value = T.waitnote || "";
+    function toggleChips(boxId, list, picked, label) {  // several at once; order kept (first = lead for people)
+      var box = $(boxId); box.innerHTML = "";
+      list.forEach(function (item) {
+        var code = Array.isArray(item) ? item[0] : item, text = Array.isArray(item) ? item[1] : item;
+        var i = picked.indexOf(code);
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "chip" + (i >= 0 ? " on" : "");
+        b.textContent = (i >= 0 ? "✓ " : "") + text + (label && i === 0 && picked.length > 1 ? " (lead)" : "");
+        b.onclick = function () {
+          var j = picked.indexOf(code);
+          if (j >= 0) picked.splice(j, 1); else picked.push(code);
+          toggleChips(boxId, list, picked, label);
+        };
+        box.appendChild(b);
+      });
+    }
+    if (WAITS.length) { $("waits-sec").style.display = "block"; toggleChips("waits", WAITS, waiting, false); }
+    if (STAFF.length) { $("assign-sec").style.display = "block"; toggleChips("assign", STAFF, assignee, true); }
     function sideFields() {
       var k = $("kind-own").style.display !== "none" ? $("kind-own").value.trim().toLowerCase() : kind;
       $("stage-sec").style.display = arr(CTX.stages).length && side === "sales" && (k === "quote" || (EDIT && T.stage)) ? "block" : "none";
@@ -656,7 +693,9 @@
 
     return function collect() {
       var c = Checker();
-      ["title", "kind", "customer", "person", "due", "docs", "wait_on", "note", "jobcode", "stage"].forEach(clearErr);
+      ["title", "kind", "customer", "person", "due", "docs", "wait_on", "note", "jobcode", "stage", "waiting", "assignee"].forEach(clearErr);
+      var waitnote = clean($("waitnote").value);
+      if (waitnote.length > 120) c.fail("waiting", "Note: up to 120 characters.");
       var title = clean($("title").value);
       if (!extractDocs(title).title) c.fail("title", "Task name is required.");
       else if (title.length > 200) c.fail("title", "Up to 200 characters.");
@@ -685,6 +724,8 @@
         var out = { v: 1, m: "new", title: title, kind: k, customer: customer, person: person, due: due,
                     priority: priority, docs: docs, wait: !!(person && $("wait").checked), side: side };
         if (side === "sales" && $("stage-sec").style.display !== "none" && $("stage").value) out.stage = $("stage").value;
+        if (WAITS.length && waiting.length) { out.waiting = waiting.join(","); if (waitnote) out.waitnote = waitnote; }
+        if (STAFF.length && assignee.length) out.assignee = assignee.join(",");
         return out;
       }
       var waitOn = $("wait_on").value.trim().replace(/^@/, "");
@@ -701,6 +742,8 @@
                   jobcode: jobcode };
       if (arr(CTX.stages).length) now.stage = $("stage").value;  // only bots that know stages get one
       if (CTX.sales_types) now.side = side;
+      if (WAITS.length) { now.waiting = waiting.join(","); now.waitnote = waitnote; }
+      if (STAFF.length) now.assignee = assignee.join(",");
       if (status === "waiting" && waitOn !== T.wait_on) now.wait_on = waitOn;
       var changes = {}, base = {};
       Object.keys(now).forEach(function (key) {
